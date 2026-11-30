@@ -8,6 +8,7 @@ import {
   processInboundAutonomousMessage,
 } from '../services/autopilotEngine.ts';
 import { generateProxmoxAndN8nBlueprints } from '../services/proxmoxBlueprints.ts';
+import { getWhatsAppPublicStatus } from '../services/whatsappAutomation.ts';
 import { DEFAULT_AUTOPILOT_CONFIG } from '../types/autopilot.ts';
 import {
   INITIAL_ARN_SERVICE_STOCK,
@@ -213,6 +214,14 @@ describe('11. Agente Autónomo ARN 24/7 (Ventas, Soporte L1, Auto-Sanación y Bl
     });
     assert.ok(digest.subject.includes('Resumen Diario'));
     assert.ok(digest.html.includes('Piloto Automático ARN'));
+    assert.ok(digest.html.includes('GMT-3 · Argentina'));
+    assert.ok(digest.plainText.includes('GMT-3 · Argentina'));
+
+    const waPublic = getWhatsAppPublicStatus() as Record<string, any>;
+    assert.equal(waPublic.metaVerifyToken, undefined);
+    assert.equal(waPublic.metaAccessToken, undefined);
+    assert.equal(waPublic.evolutionApiKey, undefined);
+    assert.equal(typeof waPublic.hasMetaVerifyToken, 'boolean');
 
     const bundle = generateProxmoxAndN8nBlueprints({ siteUrl: 'https://www.gastonbarea.com' });
     assert.ok(bundle.dockerComposeYaml.includes('cloudflared'));

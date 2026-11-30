@@ -282,7 +282,7 @@ export const PostEditorModal: React.FC<PostEditorModalProps> = ({
                 type="password"
                 value={passkeyInput}
                 onChange={(e) => setPasskeyInput(e.target.value)}
-                placeholder="Clave de autor (ej: gaston2026)"
+                placeholder="Ingresá tu clave de autor"
                 className="w-full px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-center font-mono text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-600 text-slate-900"
                 autoFocus
               />

@@ -161,7 +161,7 @@ export function getWhatsAppPublicStatus() {
     adminNotifyPhone: cfg.adminNotifyPhone,
     metaPhoneNumberId: cfg.metaPhoneNumberId,
     metaBusinessAccountId: cfg.metaBusinessAccountId,
-    metaVerifyToken: cfg.metaVerifyToken,
+    hasMetaVerifyToken: Boolean(cfg.metaVerifyToken),
     hasMetaToken: Boolean(cfg.metaAccessToken),
     evolutionApiUrl: cfg.evolutionApiUrl,
     evolutionInstanceName: cfg.evolutionInstanceName,

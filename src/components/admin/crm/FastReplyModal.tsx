@@ -85,7 +85,7 @@ www.gastonbarea.com`;
   const handleDispatchOfficial = async (channels: ('email' | 'whatsapp')[]) => {
     setIsDispatching(true);
     setDispatchFeedback(null);
-    const passkey = localStorage.getItem('gb_master_passkey') || 'gaston2026';
+    const passkey = localStorage.getItem('gb_master_passkey') || '';
     const token = localStorage.getItem('gb_admin_token') || '';
 
     try {

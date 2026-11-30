@@ -236,25 +236,28 @@ app.get(['/api/health', '/health', '/api/infrastructure/status'], async (_req, r
         connected: supabaseConnected,
         schemaTablesReady,
         persistenceMode: supabaseConnected && schemaTablesReady ? 'postgresql_live' : 'in_memory_fallback',
-        projectHost,
+        projectHost: projectHost ? 'configured' : null,
         keyType: process.env.SUPABASE_SERVICE_ROLE_KEY
           ? 'service_role'
           : process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY
           ? 'anon'
           : 'none',
-        diagnostic: supabaseError,
+        diagnostic: supabaseError ? 'schema_pending' : null,
       },
       geminiAi: {
         configured: Boolean(apiKey),
       },
-      emailService: getEmailConfigStatus(),
+      emailService: {
+        configured: getEmailConfigStatus().configured,
+        provider: getEmailConfigStatus().provider,
+        fromEmail: getEmailConfigStatus().fromEmail,
+        fromName: getEmailConfigStatus().fromName,
+        domain: getEmailConfigStatus().domain,
+      },
       senderEmail: {
         configured: getEmailConfigStatus().configured,
         provider: getEmailConfigStatus().provider,
-        keySource: getEmailConfigStatus().keySource,
-        notificationEmail: getEmailConfigStatus().notificationEmail,
         fromEmail: getEmailConfigStatus().fromEmail,
-        cyberpanelServerIp: getEmailConfigStatus().cyberpanelServerIp,
         domain: getEmailConfigStatus().domain,
       },
       whatsappBusiness: getWhatsAppPublicStatus(),
@@ -383,18 +386,31 @@ async function persistCollectionStore<T>(
 ): Promise<void> {
   if (!supabase) return;
   try {
-    // Mirror full snapshot to crm_settings so data always persists even before SQL migration is run
+    // Primary-table-first persistence (avoids redundant dual-writes to crm_settings when normalized tables exist)
+    if (items.length > 0) {
+      const { error } = await supabase.from(tableName).upsert(items.map(rowMapper));
+      if (!error) {
+        return;
+      }
+      if (!isMissingTableError(error)) {
+        console.warn(`[Supabase Sync ${tableName}] warning:`, error.message);
+        return;
+      }
+    } else {
+      const { error } = await supabase.from(tableName).select('id').limit(1);
+      if (!error) {
+        return;
+      }
+      if (!isMissingTableError(error)) {
+        return;
+      }
+    }
+    // Fallback only if normalized table has not been provisioned yet
     await supabase.from('crm_settings').upsert({
       id: settingsFallbackKey,
       config: { items, updatedAt: new Date().toISOString() },
       updated_at: new Date().toISOString(),
     });
-    if (items.length > 0) {
-      const { error } = await supabase.from(tableName).upsert(items.map(rowMapper));
-      if (error && !isMissingTableError(error)) {
-        console.warn(`[Supabase Sync ${tableName}] warning:`, error.message);
-      }
-    }
   } catch (err) {
     console.warn(`[Supabase Persist ${tableName}] non-blocking:`, err);
   }
@@ -408,15 +424,19 @@ async function deleteFromCollectionStore<T>(
 ): Promise<void> {
   if (!supabase) return;
   try {
+    const { error } = await supabase.from(tableName).delete().eq('id', deletedId);
+    if (!error) {
+      return;
+    }
+    if (!isMissingTableError(error)) {
+      console.warn(`[Supabase Delete ${tableName}] warning:`, error.message);
+      return;
+    }
     await supabase.from('crm_settings').upsert({
       id: settingsFallbackKey,
       config: { items: remainingItems, updatedAt: new Date().toISOString() },
       updated_at: new Date().toISOString(),
     });
-    const { error } = await supabase.from(tableName).delete().eq('id', deletedId);
-    if (error && !isMissingTableError(error)) {
-      console.warn(`[Supabase Delete ${tableName}] warning:`, error.message);
-    }
   } catch (err) {
     console.warn(`[Supabase Delete ${tableName}] non-blocking:`, err);
   }
@@ -614,17 +634,18 @@ async function persistAutopilotConfigStore(): Promise<void> {
   try {
     const now = new Date().toISOString();
     cachedAutopilotConfig.updatedAt = now;
-    await supabase.from('crm_settings').upsert({
-      id: 'store_agent_autopilot_config',
-      config: cachedAutopilotConfig,
-      updated_at: now,
-    });
     const { error } = await supabase.from('agent_autopilot_config').upsert({
       id: 'current',
       config: cachedAutopilotConfig,
       updated_at: now,
     });
-    if (error && !isMissingTableError(error)) {
+    if (error && isMissingTableError(error)) {
+      await supabase.from('crm_settings').upsert({
+        id: 'store_agent_autopilot_config',
+        config: cachedAutopilotConfig,
+        updated_at: now,
+      });
+    } else if (error) {
       console.warn('[Supabase Sync agent_autopilot_config] warning:', error.message);
     }
   } catch (err) {
@@ -1785,10 +1806,10 @@ app.post('/api/send-ai-study', async (req, res) => {
 // Supabase Webhook Endpoint for external database event triggers
 app.post('/api/webhooks/supabase', async (req, res) => {
   try {
-    const webhookSecret = process.env.WEBHOOK_SECRET;
-    const providedSecret = req.headers['x-webhook-secret'] || req.query.secret;
+    const webhookSecret = (process.env.WEBHOOK_SECRET || '').trim();
+    const providedSecret = String(req.headers['x-webhook-secret'] || req.query.secret || '').trim();
 
-    if (webhookSecret && providedSecret !== webhookSecret) {
+    if (!webhookSecret || !safeEqualStrings(providedSecret, webhookSecret)) {
       return res.status(401).json({ error: 'Unauthorized webhook call' });
     }
 
@@ -2885,7 +2906,7 @@ app.get('/api/crm/opportunities', requireAdminAuth, (_req, res) => {
   return res.json({ success: true, opportunities: cachedOpportunities });
 });
 
-app.post('/api/crm/opportunities', async (req, res) => {
+app.post('/api/crm/opportunities', requireAdminAuth, async (req, res) => {
   const body = req.body || {};
   const normalizedClientName = (body.clientName || body.name || 'Cliente Ejecutivo').trim();
   const normalizedClientEmail = (body.clientEmail || body.contactEmail || body.email || '').trim().toLowerCase();
@@ -3679,6 +3700,7 @@ app.post('/api/crm/quotes/:id/dispatch', requireAdminAuth, async (req, res) => {
 
 // AUTOMATION 2.1: 1-Click Quote Approval from Client Portal or CRM (Moves Opportunity to Won & Auto-Provisions 40/40/20 Project)
 const handleAcceptQuote = async (req: express.Request, res: express.Response) => {
+  await hydratePortalAndStockFromSupabase();
   const { id } = req.params;
   const qIdx = cachedQuotes.findIndex((q) => q.id === id || q.quoteNumber === id);
   if (qIdx === -1) {
@@ -3686,6 +3708,25 @@ const handleAcceptQuote = async (req: express.Request, res: express.Response) =>
   }
 
   const quote = cachedQuotes[qIdx];
+
+  // Enforce either verified Admin session or verified Client Portal owner session
+  const adminToken =
+    (req.headers['x-admin-token'] as string) ||
+    req.headers.authorization?.replace(/^Bearer\s+/i, '');
+  const isVerifiedAdmin = Boolean(resolveAdminSession(adminToken));
+  if (!isVerifiedAdmin) {
+    const clientSession = getClientFromRequest(req);
+    if (!clientSession) {
+      return res.status(401).json({ error: 'Sesión verificada requerida para aprobar el presupuesto.' });
+    }
+    if (
+      quote.clientEmail &&
+      clientSession.email.toLowerCase() !== quote.clientEmail.toLowerCase()
+    ) {
+      return res.status(403).json({ error: 'No tenés permisos para aprobar un presupuesto de otra cuenta.' });
+    }
+  }
+
   quote.status = 'accepted';
   quote.updatedAt = new Date().toISOString();
   cachedQuotes[qIdx] = quote;
@@ -3742,11 +3783,12 @@ const handleAcceptQuote = async (req: express.Request, res: express.Response) =>
   });
 };
 
-app.post('/api/crm/quotes/:id/accept', handleAcceptQuote);
+app.post('/api/crm/quotes/:id/accept', requireAdminAuth, handleAcceptQuote);
 app.post('/api/client/quotes/:id/accept', handleAcceptQuote);
 
 // AUTOMATION 2.2: Client Reports Milestone Payment / Receipt from Portal -> Syncs to CRM Payments
 app.post('/api/client/projects/:projectId/milestones/:milestoneId/report-payment', async (req, res) => {
+  await hydratePortalAndStockFromSupabase();
   const { projectId, milestoneId } = req.params;
   const { method = 'transfer', transactionRef = '', notes = '' } = req.body || {};
 
@@ -3756,6 +3798,25 @@ app.post('/api/client/projects/:projectId/milestones/:milestoneId/report-payment
   }
 
   const project = cachedClientProjects[projIdx];
+
+  // Enforce either verified Admin session or verified Client Portal owner session
+  const adminToken =
+    (req.headers['x-admin-token'] as string) ||
+    req.headers.authorization?.replace(/^Bearer\s+/i, '');
+  const isVerifiedAdmin = Boolean(resolveAdminSession(adminToken));
+  if (!isVerifiedAdmin) {
+    const clientSession = getClientFromRequest(req);
+    if (!clientSession) {
+      return res.status(401).json({ error: 'Sesión verificada requerida para informar un pago.' });
+    }
+    if (
+      project.clientEmail &&
+      clientSession.email.toLowerCase() !== project.clientEmail.toLowerCase()
+    ) {
+      return res.status(403).json({ error: 'No tenés permisos sobre este proyecto.' });
+    }
+  }
+
   const milestoneIdx = (project.milestones || []).findIndex((m: any) => m.id === milestoneId);
   if (milestoneIdx === -1) {
     return res.status(404).json({ error: 'Hito no encontrado en el proyecto.' });
@@ -4149,6 +4210,15 @@ app.post('/api/webhooks/whatsapp', async (req, res) => {
           return res.status(200).json({ received: true, ignored: 'duplicate_message_id_db' });
         }
         console.warn('[WhatsApp Webhook] Dedup lock warning:', lockError.message);
+      } else {
+        // Opportunistically prune expired dedup locks (>24h) so crm_settings stays compact
+        const cutoffIso = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString();
+        void supabase
+          .from('crm_settings')
+          .delete()
+          .like('id', 'wa_dedup_%')
+          .lt('updated_at', cutoffIso)
+          .then(() => {});
       }
     }
 

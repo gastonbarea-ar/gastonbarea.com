@@ -98,7 +98,7 @@ const SERVICE_LABELS: Record<ServiceCategory, { label: string; badge: string }> 
 };
 
 export const CrmDashboard: React.FC<CrmDashboardProps> = ({
-  passkey = 'gaston2026',
+  passkey = '',
   onClose,
   initialTab = 'kanban',
   onTabChange,

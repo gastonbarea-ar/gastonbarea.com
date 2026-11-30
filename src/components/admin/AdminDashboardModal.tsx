@@ -234,7 +234,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
     setIsReplyingInquiry(inquiryId);
     const token = localStorage.getItem('gb_admin_token') || sessionToken;
-    const passkey = localStorage.getItem('gb_master_passkey') || 'gaston2026';
+    const passkey = localStorage.getItem('gb_master_passkey') || '';
 
     try {
       const res = await fetch(`/api/admin/client-portal/inquiries/${inquiryId}/reply`, {
@@ -263,7 +263,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
   const handleUpdateTicketStatus = async (ticketId: string, status: string, notes?: string) => {
     const token = localStorage.getItem('gb_admin_token') || sessionToken;
-    const passkey = localStorage.getItem('gb_master_passkey') || 'gaston2026';
+    const passkey = localStorage.getItem('gb_master_passkey') || '';
 
     try {
       const res = await fetch(`/api/admin/client-portal/tickets/${ticketId}`, {
@@ -290,7 +290,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   const handlePatchClientProject = async (projectId: string, patchPayload: any, feedbackText?: string) => {
     setIsSavingProject(projectId);
     const token = localStorage.getItem('gb_admin_token') || sessionToken;
-    const passkey = localStorage.getItem('gb_master_passkey') || 'gaston2026';
+    const passkey = localStorage.getItem('gb_master_passkey') || '';
 
     try {
       const res = await fetch(`/api/admin/client-portal/projects/${projectId}`, {
@@ -322,7 +322,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
   const handlePatchBooking = async (bookingId: string, patchPayload: { status?: string; releaseSlot?: boolean; meetingUrl?: string }) => {
     const token = localStorage.getItem('gb_admin_token') || sessionToken;
-    const passkey = localStorage.getItem('gb_master_passkey') || 'gaston2026';
+    const passkey = localStorage.getItem('gb_master_passkey') || '';
 
     try {
       const res = await fetch(`/api/admin/client-portal/bookings/${bookingId}`, {
@@ -388,13 +388,15 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     e.preventDefault();
     setIsSavingConfig(true);
     setSaveSuccessMessage('');
-    const passkey = localStorage.getItem('gb_master_passkey') || 'gaston2026';
+    const token = localStorage.getItem('gb_admin_token') || sessionToken;
+    const passkey = localStorage.getItem('gb_master_passkey') || '';
 
     try {
       const response = await fetch('/api/admin/site-config', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
+          'x-admin-token': token,
           'x-admin-passkey': passkey,
         },
         body: JSON.stringify({ config: siteConfig }),
@@ -421,12 +423,13 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       return;
     }
     setConfirmDeletePostId(null);
-    const passkey = localStorage.getItem('gb_master_passkey') || 'gaston2026';
+    const token = localStorage.getItem('gb_admin_token') || sessionToken;
+    const passkey = localStorage.getItem('gb_master_passkey') || '';
 
     try {
       await fetch(`/api/admin/blog/posts/${id}`, {
         method: 'DELETE',
-        headers: { 'x-admin-passkey': passkey },
+        headers: { 'x-admin-token': token, 'x-admin-passkey': passkey },
       });
       setBlogPosts(blogPosts.filter((p) => p.id !== id));
     } catch (err) {

@@ -67,7 +67,7 @@ export const QuoteBuilderModal: React.FC<QuoteBuilderModalProps> = ({
       linkedOpportunity?.title ||
       'Implementación de plataforma digital y automatización operativa';
     setIsAiGenerating(true);
-    const passkey = localStorage.getItem('gb_master_passkey') || 'gaston2026';
+    const passkey = localStorage.getItem('gb_master_passkey') || '';
     const token = localStorage.getItem('gb_admin_token') || '';
 
     try {
